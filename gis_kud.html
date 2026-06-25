@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>GIS KUD — Export bodů</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/proj4@2.9.0/dist/proj4.js"></script>
+<style>
+  :root {
+    --bg: #0f1117; --surface: #181c27; --surface2: #1f2435; --border: #2a3050;
+    --accent: #4af0a0; --accent2: #4ab4f0; --accent3: #f0c94a;
+    --text: #e8eaf2; --text-dim: #7a82a0; --danger: #f04a6a; --radius: 8px;
+    --tab-h: 56px; --panel-h: 52vh; --header-h: 48px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { font-family: 'Syne', sans-serif; background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ── HEADER ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px; height: var(--header-h);
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    flex-shrink: 0; gap: 10px; flex-wrap: wrap;
+  }
+  .logo { font-size: 14px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); white-space: nowrap; }
+  .logo span { color: var(--text-dim); font-weight: 400; }
+  .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .selected-count { font-family: 'DM Mono', monospace; font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+  .selected-count strong { color: var(--accent); font-size: 14px; }
+  .btn { font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 6px 12px; border-radius: var(--radius); border: none; cursor: pointer; transition: all 0.15s; white-space: nowrap; touch-action: manipulation; }
+  .btn-accent { background: var(--accent); color: #0a1a12; }
+  .btn-accent:hover, .btn-accent:active { background: #6ffab8; }
+  .btn-accent:disabled { background: #2a4038; color: #4a6a58; cursor: not-allowed; }
+  .btn-ghost { background: transparent; color: var(--text-dim); border: 1px solid var(--border); }
+  .btn-ghost:hover, .btn-ghost:active { color: var(--text); border-color: var(--text-dim); }
+  .btn-ghost:disabled { opacity: 0.4; cursor: not-allowed; }
+  .basemap-switcher { display: flex; gap: 3px; background: var(--surface2); border-radius: var(--radius); padding: 3px; border: 1px solid var(--border); }
+  .basemap-btn { font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 5px; border: none; cursor: pointer; background: transparent; color: var(--text-dim); transition: all 0.15s; touch-action: manipulation; }
+  .basemap-btn.active { background: var(--accent2); color: #0a1a18; }
+
+  /* ── MAIN LAYOUT ── */
+  .main { display: flex; flex: 1; overflow: hidden; position: relative; }
+
+  /* ── DESKTOP SIDEBAR ── */
+  .sidebar {
+    width: 265px; flex-shrink: 0; background: var(--surface);
+    border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .sidebar-section { padding: 11px 13px 9px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  .sidebar-label { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 7px; }
+  .layer-list { display: flex; flex-direction: column; gap: 3px; }
+  .layer-toggle { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; transition: background 0.1s; }
+  .layer-toggle:hover { background: var(--surface2); }
+  .layer-toggle input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; flex-shrink: 0; }
+  .layer-icon { width: 22px; height: 22px; flex-shrink: 0; }
+  .layer-name { flex: 1; font-size: 12px; font-weight: 600; }
+  .layer-count { font-family: 'DM Mono', monospace; font-size: 10px; color: var(--text-dim); background: var(--surface2); padding: 1px 5px; border-radius: 4px; }
+  .loading-indicator { font-family: 'DM Mono', monospace; font-size: 10px; color: var(--accent2); padding: 3px 5px; }
+
+  .tool-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .tool-btn { font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; padding: 7px 5px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--text-dim); cursor: pointer; transition: all 0.15s; text-align: center; line-height: 1.3; touch-action: manipulation; }
+  .tool-btn:hover, .tool-btn:active { color: var(--text); border-color: var(--text-dim); }
+  .tool-btn.active { background: var(--accent3); color: #1a1200; border-color: var(--accent3); }
+  .tool-result { font-family: 'DM Mono', monospace; font-size: 12px; font-weight: 500; color: var(--accent3); background: var(--surface2); border-radius: 6px; padding: 6px 9px; margin-top: 6px; min-height: 28px; border: 1px solid var(--border); }
+  .tool-hint { font-size: 10px; color: var(--text-dim); margin-top: 4px; line-height: 1.5; }
+
+  .coord-display { font-family: 'DM Mono', monospace; font-size: 10px; color: var(--text-dim); padding: 5px 8px; background: var(--surface2); border-radius: 5px; border: 1px solid var(--border); line-height: 1.7; }
+  .coord-display span { color: var(--text); }
+
+  .selected-list-wrap { flex: 1; overflow-y: auto; padding: 7px 9px; }
+  .selected-list-wrap::-webkit-scrollbar { width: 4px; }
+  .selected-list-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .selected-item { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 5px; background: var(--surface2); margin-bottom: 3px; font-size: 11px; }
+  .selected-item .item-icon { width: 18px; height: 18px; flex-shrink: 0; }
+  .selected-item .item-name { font-family: 'DM Mono', monospace; font-weight: 500; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .selected-item .item-remove { cursor: pointer; color: var(--text-dim); font-size: 16px; line-height: 1; padding: 0 3px; transition: color 0.1s; }
+  .selected-item .item-remove:hover { color: var(--danger); }
+  .empty-state { font-size: 11px; color: var(--text-dim); text-align: center; padding: 18px 10px; line-height: 1.6; }
+
+  /* ── MAP ── */
+  #map { flex: 1; background: #0a0e18; }
+  #map.tool-active { cursor: crosshair !important; }
+
+  /* ── STATUSBAR (desktop only) ── */
+  .statusbar { padding: 4px 14px; background: var(--surface); border-top: 1px solid var(--border); font-family: 'DM Mono', monospace; font-size: 10px; color: var(--text-dim); display: flex; gap: 14px; flex-shrink: 0; }
+  .statusbar span { color: var(--accent2); }
+
+  /* ── POPUP ── */
+  .leaflet-popup-content-wrapper { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 32px rgba(0,0,0,0.5); color: var(--text); font-family: 'Syne', sans-serif; }
+  .leaflet-popup-tip { background: var(--surface2); }
+  .leaflet-popup-content { margin: 12px 14px; font-size: 12px; line-height: 1.6; min-width: 200px; }
+  .popup-title { font-size: 14px; font-weight: 700; color: var(--accent); margin-bottom: 6px; font-family: 'DM Mono', monospace; }
+  .popup-row { display: flex; justify-content: space-between; gap: 10px; }
+  .popup-key { color: var(--text-dim); }
+  .popup-val { font-family: 'DM Mono', monospace; color: var(--text); }
+  .popup-layer { font-size: 10px; color: var(--text-dim); margin-top: 4px; letter-spacing: 0.06em; text-transform: uppercase; }
+  .popup-img { margin-top: 10px; width: 100%; border-radius: 5px; border: 1px solid var(--border); display: block; }
+  .popup-actions { margin-top: 10px; display: flex; gap: 6px; }
+  .popup-btn { font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 7px 12px; border-radius: 5px; border: none; cursor: pointer; transition: all 0.12s; touch-action: manipulation; }
+  .popup-btn-add { background: var(--accent); color: #0a1a12; }
+  .popup-btn-add:active { background: #6ffab8; }
+  .popup-btn-remove { background: var(--danger); color: #fff; }
+  .popup-btn-remove:active { background: #ff6a88; }
+
+  .point-label { background: transparent !important; border: none !important; box-shadow: none !important; font-family: 'DM Mono', monospace; font-size: 11px; font-weight: 500; color: #111; white-space: nowrap; text-shadow: -1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff; pointer-events: none; }
+
+  .toast { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--accent); color: #0a1a12; font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 700; padding: 8px 18px; border-radius: 20px; opacity: 0; transition: all 0.3s; pointer-events: none; z-index: 9999; white-space: nowrap; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .leaflet-control-attribution { background: rgba(15,17,23,0.8) !important; color: var(--text-dim) !important; font-size: 9px !important; }
+  .leaflet-control-attribution a { color: var(--text-dim) !important; }
+
+  /* ══════════════════════════════════════════════
+     MOBILNÍ LAYOUT  (max-width: 768px)
+  ══════════════════════════════════════════════ */
+  @media (max-width: 768px) {
+    :root { --header-h: 44px; }
+
+    /* Schovej desktop sidebar a statusbar */
+    .sidebar, .statusbar { display: none; }
+
+    /* Header: jen logo + export tlačítko */
+    .header-actions .btn-ghost:not(#zoomBtn) { display: none; }
+    .selected-count { font-size: 11px; }
+
+    /* Mapa zabírá vše mezi headerem a tab barem */
+    .main { flex-direction: column; }
+    #map { flex: 1; }
+
+    /* ── SPODNÍ ZÁLOŽKY ── */
+    .mobile-tabs {
+      display: flex; flex-shrink: 0;
+      background: var(--surface); border-top: 1px solid var(--border);
+      height: var(--tab-h); z-index: 1000;
+    }
+    .tab-btn {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 3px; background: transparent; border: none; cursor: pointer;
+      color: var(--text-dim); font-family: 'Syne', sans-serif; font-size: 9px; font-weight: 700;
+      letter-spacing: 0.06em; text-transform: uppercase; transition: all 0.15s;
+      touch-action: manipulation; position: relative;
+    }
+    .tab-btn .tab-icon { font-size: 20px; line-height: 1; }
+    .tab-btn.active { color: var(--accent); }
+    .tab-btn.active::after { content: ''; position: absolute; top: 0; left: 20%; right: 20%; height: 2px; background: var(--accent); border-radius: 0 0 2px 2px; }
+    .tab-badge { position: absolute; top: 6px; right: calc(50% - 18px); background: var(--accent); color: #0a1a12; font-size: 9px; font-weight: 800; border-radius: 8px; padding: 1px 5px; min-width: 16px; text-align: center; }
+
+    /* ── VÝSUVNÝ PANEL ── */
+    .mobile-panel {
+      position: fixed; left: 0; right: 0; bottom: var(--tab-h);
+      background: var(--surface); border-top: 1px solid var(--border);
+      border-radius: 14px 14px 0 0;
+      transform: translateY(100%); transition: transform 0.3s cubic-bezier(0.4,0,0.2,1);
+      z-index: 999; max-height: var(--panel-h); display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .mobile-panel.open { transform: translateY(0); }
+    .panel-handle { width: 36px; height: 4px; background: var(--border); border-radius: 2px; margin: 10px auto 6px; flex-shrink: 0; }
+    .panel-content { overflow-y: auto; padding: 0 14px 14px; flex: 1; }
+    .panel-content::-webkit-scrollbar { display: none; }
+
+    /* Mobilní sekce v panelu */
+    .mob-section { margin-bottom: 14px; }
+    .mob-section-label { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 8px; margin-top: 4px; }
+
+    /* Větší layer toggles */
+    .mob-layer-toggle { display: flex; align-items: center; gap: 10px; padding: 9px 8px; border-radius: 8px; background: var(--surface2); margin-bottom: 5px; }
+    .mob-layer-toggle input[type=checkbox] { accent-color: var(--accent); width: 18px; height: 18px; flex-shrink: 0; }
+    .mob-layer-icon { width: 24px; height: 24px; flex-shrink: 0; }
+    .mob-layer-name { flex: 1; font-size: 13px; font-weight: 600; }
+    .mob-layer-count { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--text-dim); }
+
+    /* Mobilní nástroje — větší tlačítka */
+    .mob-tool-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .mob-tool-btn { font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 700; padding: 12px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface2); color: var(--text-dim); cursor: pointer; text-align: center; line-height: 1.4; touch-action: manipulation; transition: all 0.15s; }
+    .mob-tool-btn.active { background: var(--accent3); color: #1a1200; border-color: var(--accent3); }
+    .mob-tool-result { font-family: 'DM Mono', monospace; font-size: 13px; font-weight: 500; color: var(--accent3); background: var(--surface2); border-radius: 8px; padding: 10px 12px; margin-top: 8px; border: 1px solid var(--border); min-height: 40px; }
+    .mob-tool-hint { font-size: 11px; color: var(--text-dim); margin-top: 6px; line-height: 1.5; }
+
+    /* Mobilní souřadnice */
+    .mob-coord { font-family: 'DM Mono', monospace; font-size: 12px; color: var(--text-dim); padding: 8px 10px; background: var(--surface2); border-radius: 8px; border: 1px solid var(--border); line-height: 1.8; }
+    .mob-coord span { color: var(--text); }
+
+    /* Mobilní výběr */
+    .mob-selected-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--surface2); margin-bottom: 6px; }
+    .mob-selected-item .item-icon { width: 20px; height: 20px; flex-shrink: 0; }
+    .mob-selected-item .item-name { font-family: 'DM Mono', monospace; font-weight: 500; flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mob-selected-item .item-remove { font-size: 20px; color: var(--text-dim); padding: 0 4px; cursor: pointer; }
+
+    /* Mobilní export tlačítka */
+    .mob-export-row { display: flex; gap: 8px; margin-top: 4px; }
+    .mob-export-row .btn { flex: 1; padding: 12px; font-size: 12px; text-align: center; }
+
+    /* Toast výše nad taby */
+    .toast { bottom: calc(var(--tab-h) + 16px); }
+
+    /* Popup větší na mobilu */
+    .leaflet-popup-content { font-size: 13px; }
+    .popup-title { font-size: 15px; }
+    .popup-btn { font-size: 12px; padding: 9px 14px; }
+  }
+
+  /* Desktop: schovej mobilní prvky */
+  @media (min-width: 769px) {
+    .mobile-tabs, .mobile-panel { display: none !important; }
+  }
+
+  /* ── LIGHTBOX ── */
+  .lightbox-overlay {
+    display: none; position: fixed; inset: 0; z-index: 99999;
+    background: rgba(0,0,0,0.88); align-items: center; justify-content: center;
+    padding: 16px;
+  }
+  .lightbox-overlay.open { display: flex; }
+  .lightbox-inner {
+    position: relative; max-width: 96vw; max-height: 92vh;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  .lightbox-img {
+    max-width: 96vw; max-height: 82vh;
+    border-radius: 8px; border: 1px solid var(--border);
+    box-shadow: 0 16px 64px rgba(0,0,0,0.7);
+    object-fit: contain; display: block;
+  }
+  .lightbox-caption {
+    font-family: 'DM Mono', monospace; font-size: 12px;
+    color: var(--text-dim); text-align: center;
+  }
+  .lightbox-close {
+    position: fixed; top: 14px; right: 18px;
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); font-size: 22px; line-height: 1;
+    width: 38px; height: 38px; border-radius: 50%;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s; z-index: 100000;
+  }
+  .lightbox-close:hover { background: var(--danger); }
+  .popup-img {
+    cursor: zoom-in;
+  }
+  .popup-img:hover {
+    opacity: 0.85;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">GIS KUD <span>/ Export bodů</span></div>
+  <div class="header-actions">
+    <div class="basemap-switcher">
+      <button class="basemap-btn active" id="btnOSM" onclick="setBasemap('osm')">OSM</button>
+      <button class="basemap-btn" id="btnOrto" onclick="setBasemap('orto')">Ortofoto</button>
+    </div>
+    <div class="selected-count">Vybráno: <strong id="countDisplay">0</strong></div>
+    <button class="btn btn-ghost" id="zoomBtn" onclick="zoomToSelected()" disabled>⊕ Výběr</button>
+    <button class="btn btn-ghost" onclick="clearSelection()">✕ Zrušit</button>
+    <button class="btn btn-accent" id="exportBtn" onclick="exportTXT()" disabled>⬇ TXT</button>
+  </div>
+</header>
+
+<div class="main">
+  <!-- ── DESKTOP SIDEBAR ── -->
+  <div class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">Vrstvy</div>
+      <div class="layer-list" id="layerList"></div>
+      <div id="loadingStatus" class="loading-indicator" style="display:none">Načítám…</div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">Nástroje</div>
+      <div class="tool-grid">
+        <button class="tool-btn" id="btnDist" onclick="activateTool('dist')">📏 Vzdálenost</button>
+        <button class="tool-btn" id="btnArea" onclick="activateTool('area')">⬡ Plocha</button>
+        <button class="tool-btn" id="btnCoords" onclick="activateTool('coords')">📍 Souřadnice</button>
+        <button class="tool-btn" onclick="clearTools()">✕ Zrušit</button>
+      </div>
+      <div class="tool-result" id="toolResult">—</div>
+      <div class="tool-hint" id="toolHint"></div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">Poloha kurzoru</div>
+      <div class="coord-display">Y: <span id="curY">—</span><br>X: <span id="curX">—</span></div>
+    </div>
+    <div class="sidebar-section" style="padding-bottom:6px;">
+      <div class="sidebar-label">Vybrané body (<span id="sidebarCount">0</span>)</div>
+    </div>
+    <div class="selected-list-wrap" id="selectedList">
+      <div class="empty-state">Klikněte na bod v mapě<br>a přidejte ho do výběru.</div>
+    </div>
+  </div>
+
+  <div id="map"></div>
+</div>
+
+<!-- ── DESKTOP STATUSBAR ── -->
+<div class="statusbar">
+  <span id="statusTotal">Celkem bodů: 0</span>
+  <span id="statusLayers">Vrstev: 0</span>
+  <span>Export: ČB Y X h</span>
+</div>
+
+<!-- ══════════════════════════════════
+     MOBILNÍ ZÁLOŽKY
+══════════════════════════════════ -->
+<div class="mobile-tabs">
+  <button class="tab-btn active" id="tab-layers" onclick="openTab('layers')">
+    <span class="tab-icon">🗺</span>Vrstvy
+  </button>
+  <button class="tab-btn" id="tab-tools" onclick="openTab('tools')">
+    <span class="tab-icon">📏</span>Nástroje
+  </button>
+  <button class="tab-btn" id="tab-select" onclick="openTab('select')">
+    <span class="tab-icon">☑</span>Výběr
+    <span class="tab-badge" id="mobBadge" style="display:none">0</span>
+  </button>
+</div>
+
+<!-- ── MOBILNÍ PANEL ── -->
+<div class="mobile-panel" id="mobilePanel">
+  <div class="panel-handle"></div>
+  <div class="panel-content" id="panelContent"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- ── LIGHTBOX ── -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox(event)">
+  <button class="lightbox-close" onclick="closeLightbox(null)" title="Zavřít">✕</button>
+  <div class="lightbox-inner">
+    <img class="lightbox-img" id="lightboxImg" src="" alt="foto">
+    <div class="lightbox-caption" id="lightboxCaption"></div>
+  </div>
+</div>
+
+<script>
+const WFS_BASE = 'https://wms.prod.qgiscloud.com/RichardKratochvil/GIS_KUD';
+
+// ── Projekce ──────────────────────────────────────────────────────────
+proj4.defs('EPSG:5514','+proj=krovak +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +x_0=0 +y_0=0 +ellps=bessel +towgs84=570.8,85.7,462.8,4.998,1.587,5.261,3.56 +units=m +no_defs +axis=wsu');
+
+function sjtskToWgs84(y, x) {
+  const [lng, lat] = proj4('EPSG:5514','EPSG:4326',[y, x]);
+  return { lat, lng };
+}
+function wgs84ToSjtsk(lat, lng) {
+  const [Y, X] = proj4('EPSG:4326','EPSG:5514',[lng, lat]);
+  return { Y: Math.round(Y), X: Math.round(X) };
+}
+
+// ── SVG symboly ──────────────────────────────────────────────────────
+const SVG_KUD = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="-10 -10 20 20"><circle cx="0" cy="0" r="7" fill="white" stroke="black" stroke-width="1.3"/><circle cx="0" cy="0" r="2" fill="black"/></svg>`;
+const SVG_TRIG = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="-10 -10 20 20"><circle cx="0" cy="0" r="7" fill="white" stroke="rgb(30,80,180)" stroke-width="2"/><circle cx="0" cy="0" r="2.2" fill="rgb(30,80,180)"/></svg>`;
+const SVG_NIV = `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="-11 -11 22 22"><circle cx="0" cy="0" r="7" fill="white" stroke="rgb(86,0,0)" stroke-width="1.2"/><path d="M0,0 L-4.95,-4.95 A7,7 0 0,1 4.95,-4.95 Z" fill="rgb(86,0,0)"/><path d="M0,0 L4.95,4.95 A7,7 0 0,1 -4.95,4.95 Z" fill="rgb(86,0,0)"/><line x1="-4.95" y1="-4.95" x2="4.95" y2="4.95" stroke="rgb(86,0,0)" stroke-width="1.2"/><line x1="4.95" y1="-4.95" x2="-4.95" y2="4.95" stroke="rgb(86,0,0)" stroke-width="1.2"/></svg>`;
+
+const ICONS = { KUD_28_rijna:SVG_KUD, KUD_Bobby_a_Tesco:SVG_KUD, KUD_Luzanky:SVG_KUD, Trig_a_ZhB:SVG_TRIG, Nivelacni_body:SVG_NIV };
+const LAYERS = [
+  { id:'KUD_28_rijna',      label:'KUD 28. října' },
+  { id:'KUD_Bobby_a_Tesco', label:'KUD Bobby a Tesco' },
+  { id:'KUD_Luzanky',       label:'KUD Lužánky' },
+  { id:'Trig_a_ZhB',        label:'Trig a ZhB' },
+  { id:'Nivelacni_body',    label:'Nivelační body' },
+];
+
+// ── Mapa ──────────────────────────────────────────────────────────────
+const layerData = {};
+const selectedFeatures = {};
+let totalPoints = 0;
+const map = L.map('map', { zoomControl: true });
+const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{ attribution:'© OpenStreetMap contributors', maxZoom:20 });
+const ortoLayer = L.tileLayer('https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}',{ attribution:'© ČÚZK', maxZoom:20 });
+let currentBasemap = 'osm';
+osmLayer.addTo(map);
+map.setView([49.207,16.608],15);
+
+function setBasemap(which) {
+  if (which===currentBasemap) return;
+  currentBasemap = which;
+  if (which==='osm') { map.removeLayer(ortoLayer); osmLayer.addTo(map); document.getElementById('btnOSM').classList.add('active'); document.getElementById('btnOrto').classList.remove('active'); }
+  else { map.removeLayer(osmLayer); ortoLayer.addTo(map); document.getElementById('btnOrto').classList.add('active'); document.getElementById('btnOSM').classList.remove('active'); }
+}
+
+// ── Kurzor souřadnice ─────────────────────────────────────────────────
+map.on('mousemove',(e)=>{
+  const {Y,X}=wgs84ToSjtsk(e.latlng.lat,e.latlng.lng);
+  document.getElementById('curY').textContent=Y.toLocaleString('cs');
+  document.getElementById('curX').textContent=X.toLocaleString('cs');
+});
+map.on('mouseout',()=>{ document.getElementById('curY').textContent='—'; document.getElementById('curX').textContent='—'; });
+
+// ── Měření ────────────────────────────────────────────────────────────
+let activeTool=null, measurePoints=[], measureMarkers=[], measureLine=null, measurePolygon=null;
+const TOOL_IDS={dist:'btnDist',area:'btnArea',coords:'btnCoords'};
+const MOB_TOOL_IDS={dist:'mbtnDist',area:'mbtnArea',coords:'mbtnCoords'};
+
+function activateTool(tool) {
+  clearTools();
+  activeTool=tool;
+  ['btnDist','btnArea','btnCoords','mbtnDist','mbtnArea','mbtnCoords'].forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.remove('active'); });
+  [TOOL_IDS[tool], MOB_TOOL_IDS[tool]].forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.add('active'); });
+  document.getElementById('map').classList.add('tool-active');
+  const hints={dist:'Klikejte body trasy, dvojklik ukončí.',area:'Klikejte vrcholy, dvojklik ukončí.',coords:'Klikněte na libovolné místo.'};
+  ['toolHint','mobToolHint'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=hints[tool]; });
+  ['toolResult','mobToolResult'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent='—'; });
+}
+
+function clearTools() {
+  activeTool=null; measurePoints=[];
+  measureMarkers.forEach(m=>map.removeLayer(m)); measureMarkers=[];
+  if(measureLine){map.removeLayer(measureLine);measureLine=null;}
+  if(measurePolygon){map.removeLayer(measurePolygon);measurePolygon=null;}
+  ['btnDist','btnArea','btnCoords','mbtnDist','mbtnArea','mbtnCoords'].forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.remove('active'); });
+  document.getElementById('map').classList.remove('tool-active');
+  ['toolResult','mobToolResult'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent='—'; });
+  ['toolHint','mobToolHint'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=''; });
+}
+
+function haversine(a,b){const R=6371000,dLat=(b.lat-a.lat)*Math.PI/180,dLng=(b.lng-a.lng)*Math.PI/180,s=Math.sin(dLat/2)**2+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLng/2)**2;return R*2*Math.atan2(Math.sqrt(s),Math.sqrt(1-s));}
+function totalDist(pts){let d=0;for(let i=1;i<pts.length;i++)d+=haversine(pts[i-1],pts[i]);return d;}
+function sphericalArea(pts){if(pts.length<3)return 0;const R=6371000,toR=d=>d*Math.PI/180;let a=0;const n=pts.length;for(let i=0;i<n;i++){const j=(i+1)%n;a+=toR(pts[j].lng-pts[i].lng)*(2+Math.sin(toR(pts[i].lat))+Math.sin(toR(pts[j].lat)));}return Math.abs(a*R*R/2);}
+function fmtDist(m){return m>=1000?(m/1000).toFixed(3)+' km':m.toFixed(1)+' m';}
+function fmtArea(m2){return m2>=10000?(m2/10000).toFixed(4)+' ha':m2.toFixed(1)+' m²';}
+
+function setToolResult(txt){ ['toolResult','mobToolResult'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=txt;}); }
+
+function addMeasurePoint(latlng) {
+  const dot=L.circleMarker(latlng,{radius:5,fillColor:'#f0c94a',color:'#fff',weight:1.5,fillOpacity:1}).addTo(map);
+  measureMarkers.push(dot); measurePoints.push(latlng);
+  if(activeTool==='dist'){
+    if(measureLine)map.removeLayer(measureLine);
+    measureLine=L.polyline(measurePoints,{color:'#f0c94a',weight:2,dashArray:'6,4'}).addTo(map);
+    setToolResult('↔ '+fmtDist(totalDist(measurePoints)));
+  } else if(activeTool==='area'){
+    if(measureLine)map.removeLayer(measureLine);
+    if(measurePolygon)map.removeLayer(measurePolygon);
+    if(measurePoints.length>=2) measureLine=L.polyline([...measurePoints,measurePoints[0]],{color:'#f0c94a',weight:2,dashArray:'6,4'}).addTo(map);
+    if(measurePoints.length>=3){ measurePolygon=L.polygon(measurePoints,{color:'#f0c94a',weight:1,fillColor:'#f0c94a',fillOpacity:0.15}).addTo(map); setToolResult('⬡ '+fmtArea(sphericalArea(measurePoints))); }
+  }
+}
+
+map.on('click',(e)=>{
+  if(!activeTool) return;
+  if(activeTool==='coords'){
+    const {Y,X}=wgs84ToSjtsk(e.latlng.lat,e.latlng.lng);
+    setToolResult(`Y: ${Y.toLocaleString('cs')}  X: ${X.toLocaleString('cs')}`);
+    const dot=L.circleMarker(e.latlng,{radius:6,fillColor:'#f0c94a',color:'#fff',weight:2,fillOpacity:1}).addTo(map);
+    measureMarkers.push(dot); return;
+  }
+  addMeasurePoint(e.latlng);
+});
+map.on('dblclick',(e)=>{
+  if(activeTool==='dist'||activeTool==='area'){
+    L.DomEvent.stopPropagation(e); addMeasurePoint(e.latlng);
+    showToast('Měření dokončeno'); activeTool=null;
+    document.getElementById('map').classList.remove('tool-active');
+    ['btnDist','btnArea','btnCoords','mbtnDist','mbtnArea','mbtnCoords'].forEach(id=>{const el=document.getElementById(id);if(el)el.classList.remove('active');});
+    ['toolHint','mobToolHint'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent='Klikněte na nástroj pro nové měření nebo ✕ pro vymazání.';});
+  }
+});
+
+// ── Ikony ─────────────────────────────────────────────────────────────
+function makeDivIcon(layerId, selected) {
+  const svg=ICONS[layerId], size=layerId==='Nivelacni_body'?22:20;
+  const ring=selected?`<div style="position:absolute;top:50%;left:50%;width:${size+10}px;height:${size+10}px;transform:translate(-50%,-50%);border-radius:50%;border:2.5px solid #4af0a0;pointer-events:none;"></div>`:'';
+  return L.divIcon({html:`<div style="position:relative;width:${size}px;height:${size}px;">${svg}${ring}</div>`,className:'',iconSize:[size,size],iconAnchor:[size/2,size/2],popupAnchor:[0,-(size/2+4)]});
+}
+
+// ── Desktop sidebar layer list ────────────────────────────────────────
+const layerListEl=document.getElementById('layerList');
+LAYERS.forEach(layer=>{
+  layerData[layer.id]={features:[],markers:[],labels:[],visible:true};
+  const row=document.createElement('label'); row.className='layer-toggle';
+  const iconB64=btoa(unescape(encodeURIComponent(ICONS[layer.id])));
+  row.innerHTML=`<input type="checkbox" checked onchange="toggleLayer('${layer.id}',this.checked)"><img class="layer-icon" src="data:image/svg+xml;base64,${iconB64}" alt=""><span class="layer-name">${layer.label}</span><span class="layer-count" id="cnt_${layer.id}">…</span>`;
+  layerListEl.appendChild(row);
+});
+
+// ── WFS ───────────────────────────────────────────────────────────────
+async function loadLayer(layer){
+  const url=`${WFS_BASE}?SERVICE=WFS&REQUEST=GetFeature&VERSION=1.1.0&TYPENAME=${layer.id}&OUTPUTFORMAT=application/vnd.geo%2Bjson&SRSNAME=EPSG:5514`;
+  const resp=await fetch(url); if(!resp.ok) throw new Error(`HTTP ${resp.status}`); return resp.json();
+}
+function getCoords(feature){
+  const g=feature.geometry; if(!g) return null;
+  let raw; if(g.type==='Point') raw=g.coordinates; else if(g.type==='MultiPoint') raw=g.coordinates[0]; else return null;
+  const {lat,lng}=sjtskToWgs84(raw[0],raw[1]); return [lat,lng];
+}
+function featureKey(layerId,f){return `${layerId}::${f.id}`;}
+function isSelected(layerId,f){return !!selectedFeatures[featureKey(layerId,f)];}
+function extractBase64(raw){
+  if(!raw) return null;
+  const m=String(raw).match(/src=["']data:image\/[^;]+;base64,([^"']+)["']/);
+  if(m) return m[1].trim();
+  if(raw.length>200&&/^[A-Za-z0-9+/=]+$/.test(raw.replace(/\s/g,''))) return raw.trim();
+  return null;
+}
+
+// ── Popup ─────────────────────────────────────────────────────────────
+function buildPopupContent(layer,feature){
+  const p=feature.properties||{};
+  const name=p.name||feature.id, y=p.y??'—', x=p.x??'—', h=p.h??'—';
+  const key=featureKey(layer.id,feature), sel=isSelected(layer.id,feature);
+  const b64=extractBase64(p.img||p.image||p.Image||p.foto||'');
+  const imgHtml=b64?`<img class="popup-img" src="data:image/jpeg;base64,${b64}" alt="foto" onclick="openLightbox('data:image/jpeg;base64,${b64}','${name}')" title="Klikněte pro zvětšení"/>`:'';
+  const btnHtml=sel
+    ?`<button class="popup-btn popup-btn-remove" onclick="removeFromSelection('${key}');map.closePopup()">✕ Odebrat</button>`
+    :`<button class="popup-btn popup-btn-add" onclick="addToSelection('${layer.id}','${key}');map.closePopup()">+ Přidat do výběru</button>`;
+  return `<div class="popup-title">${name}</div>
+    <div class="popup-row"><span class="popup-key">Y (S-JTSK)</span><span class="popup-val">${y}</span></div>
+    <div class="popup-row"><span class="popup-key">X (S-JTSK)</span><span class="popup-val">${x}</span></div>
+    <div class="popup-row"><span class="popup-key">h (Bpv)</span><span class="popup-val">${h}</span></div>
+    <div class="popup-layer">${layer.label}</div>${imgHtml}
+    <div class="popup-actions">${btnHtml}</div>`;
+}
+
+// ── Výběr ─────────────────────────────────────────────────────────────
+function addToSelection(layerId,key){
+  const layer=LAYERS.find(l=>l.id===layerId);
+  const feat=layerData[layerId].features.find(f=>featureKey(layerId,f)===key);
+  if(!feat||selectedFeatures[key]) return;
+  selectedFeatures[key]={layerId,feature:feat,layer};
+  refreshIcon(layerId,feat); updateSelectionUI(); showToast('Bod přidán do výběru');
+}
+function removeFromSelection(key){
+  if(!selectedFeatures[key]) return;
+  const {layerId,feature}=selectedFeatures[key];
+  delete selectedFeatures[key]; refreshIcon(layerId,feature); updateSelectionUI();
+}
+function refreshIcon(layerId,feature){
+  const ld=layerData[layerId], idx=ld.features.indexOf(feature);
+  if(ld.markers[idx]) ld.markers[idx].setIcon(makeDivIcon(layerId,isSelected(layerId,feature)));
+}
+function clearSelection(){
+  Object.keys(selectedFeatures).forEach(key=>{const {layerId,feature}=selectedFeatures[key];delete selectedFeatures[key];refreshIcon(layerId,feature);});
+  updateSelectionUI();
+}
+function zoomToSelected(){
+  const keys=Object.keys(selectedFeatures); if(!keys.length) return;
+  const pts=keys.map(key=>getCoords(selectedFeatures[key].feature)).filter(Boolean);
+  if(pts.length===1){map.setView(pts[0],18);return;}
+  map.fitBounds(L.latLngBounds(pts).pad(0.2));
+}
+
+function updateSelectionUI(){
+  const keys=Object.keys(selectedFeatures), count=keys.length;
+  document.getElementById('countDisplay').textContent=count;
+  document.getElementById('sidebarCount').textContent=count;
+  document.getElementById('exportBtn').disabled=count===0;
+  document.getElementById('zoomBtn').disabled=count===0;
+  // Mobilní badge
+  const badge=document.getElementById('mobBadge');
+  if(badge){badge.style.display=count?'block':'none';badge.textContent=count;}
+
+  // Desktop list
+  const listEl=document.getElementById('selectedList');
+  if(!count){listEl.innerHTML='<div class="empty-state">Klikněte na bod v mapě<br>a přidejte ho do výběru.</div>';} else {
+    listEl.innerHTML=keys.map(key=>{
+      const {layerId,feature}=selectedFeatures[key];
+      const name=(feature.properties||{}).name||feature.id;
+      const iconB64=btoa(unescape(encodeURIComponent(ICONS[layerId])));
+      return `<div class="selected-item"><img class="item-icon" src="data:image/svg+xml;base64,${iconB64}" alt=""><span class="item-name">${name}</span><span class="item-remove" onclick="removeFromSelection('${key}')">×</span></div>`;
+    }).join('');
+  }
+  // Pokud je otevřen mobilní panel výběru, obnov ho
+  if(currentTab==='select') renderMobilePanel('select');
+}
+
+function toggleLayer(layerId,visible){
+  const ld=layerData[layerId];
+  ld.markers.forEach(m=>{if(m) visible?m.addTo(map):map.removeLayer(m);});
+  ld.labels.forEach(l=>{if(l) visible?l.addTo(map):map.removeLayer(l);});
+}
+
+// ── Export ────────────────────────────────────────────────────────────
+function exportTXT(){
+  const keys=Object.keys(selectedFeatures); if(!keys.length) return;
+  const lines=keys.map(key=>{
+    const {feature}=selectedFeatures[key]; const p=feature.properties||{};
+    const name=p.name||feature.id, y=p.y??'', x=p.x??'', hRaw=p.h?String(p.h).replace(/\s*m$/,''):'';
+    return `${name} ${y} ${x} ${hRaw}`;
+  });
+  const blob=new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/plain;charset=utf-8;'});
+  const url=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=url; a.download=`body_export_${new Date().toISOString().slice(0,10)}.txt`;
+  a.click(); URL.revokeObjectURL(url); showToast(`Exportováno ${keys.length} bodů`);
+}
+
+// ── Mobilní panel ─────────────────────────────────────────────────────
+let currentTab = null;
+function openTab(tab){
+  const panel=document.getElementById('mobilePanel');
+  if(currentTab===tab){ panel.classList.remove('open'); currentTab=null; document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); return; }
+  currentTab=tab;
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+tab).classList.add('active');
+  renderMobilePanel(tab);
+  panel.classList.add('open');
+}
+
+function renderMobilePanel(tab){
+  const content=document.getElementById('panelContent');
+  if(tab==='layers'){
+    const loadCount = LAYERS.map(l=>`<span id="mcnt_${l.id}">${document.getElementById('cnt_'+l.id)?.textContent||'…'}</span>`);
+    content.innerHTML=`<div class="mob-section"><div class="mob-section-label">Podkladová mapa</div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <button class="btn ${currentBasemap==='osm'?'btn-accent':'btn-ghost'}" style="flex:1;padding:10px;" onclick="setBasemap('osm');renderMobilePanel('layers')">OSM</button>
+        <button class="btn ${currentBasemap==='orto'?'btn-accent':'btn-ghost'}" style="flex:1;padding:10px;" onclick="setBasemap('orto');renderMobilePanel('layers')">Ortofoto</button>
+      </div>
+      <div class="mob-section-label">Vrstvy</div>
+      ${LAYERS.map(l=>{
+        const iconB64=btoa(unescape(encodeURIComponent(ICONS[l.id])));
+        const visible=layerData[l.id]?.visible!==false;
+        return `<label class="mob-layer-toggle"><input type="checkbox" ${visible?'checked':''} onchange="toggleLayer('${l.id}',this.checked)"><img class="mob-layer-icon" src="data:image/svg+xml;base64,${iconB64}" alt=""><span class="mob-layer-name">${l.label}</span><span class="mob-layer-count" id="mcnt_${l.id}">${document.getElementById('cnt_'+l.id)?.textContent||'…'}</span></label>`;
+      }).join('')}
+    </div>`;
+  } else if(tab==='tools'){
+    const ar=activeTool; const tr=document.getElementById('toolResult')?.textContent||'—'; const th=document.getElementById('toolHint')?.textContent||'';
+    content.innerHTML=`<div class="mob-section">
+      <div class="mob-section-label">Poloha kurzoru</div>
+      <div class="mob-coord">Y: <span id="mobCurY">${document.getElementById('curY')?.textContent||'—'}</span><br>X: <span id="mobCurX">${document.getElementById('curX')?.textContent||'—'}</span></div>
+      <div class="mob-section-label" style="margin-top:12px;">Měření</div>
+      <div class="mob-tool-grid">
+        <button class="mob-tool-btn ${ar==='dist'?'active':''}" id="mbtnDist" onclick="activateTool('dist')">📏 Vzdálenost</button>
+        <button class="mob-tool-btn ${ar==='area'?'active':''}" id="mbtnArea" onclick="activateTool('area')">⬡ Plocha</button>
+        <button class="mob-tool-btn ${ar==='coords'?'active':''}" id="mbtnCoords" onclick="activateTool('coords')">📍 Souřadnice bodu</button>
+        <button class="mob-tool-btn" onclick="clearTools()">✕ Zrušit nástroj</button>
+      </div>
+      <div class="mob-tool-result" id="mobToolResult">${tr}</div>
+      <div class="mob-tool-hint" id="mobToolHint">${th}</div>
+    </div>`;
+    // Synchronizuj kurzor souřadnice i do mob panelu
+    map.on('mousemove.mob',(e)=>{const {Y,X}=wgs84ToSjtsk(e.latlng.lat,e.latlng.lng);const my=document.getElementById('mobCurY');const mx=document.getElementById('mobCurX');if(my)my.textContent=Y.toLocaleString('cs');if(mx)mx.textContent=X.toLocaleString('cs');});
+  } else if(tab==='select'){
+    const keys=Object.keys(selectedFeatures); const count=keys.length;
+    content.innerHTML=`<div class="mob-section">
+      <div class="mob-export-row">
+        <button class="btn btn-ghost" onclick="clearSelection()" ${!count?'disabled':''}>✕ Zrušit výběr</button>
+        <button class="btn btn-ghost" onclick="zoomToSelected()" ${!count?'disabled':''}>⊕ Zobrazit</button>
+        <button class="btn btn-accent" onclick="exportTXT()" ${!count?'disabled':''}>⬇ TXT</button>
+      </div>
+      <div class="mob-section-label" style="margin-top:12px;">Vybrané body (${count})</div>
+      ${count===0?'<div class="empty-state">Klikněte na bod v mapě<br>a přidejte ho do výběru.</div>':
+        keys.map(key=>{
+          const {layerId,feature}=selectedFeatures[key];
+          const name=(feature.properties||{}).name||feature.id;
+          const iconB64=btoa(unescape(encodeURIComponent(ICONS[layerId])));
+          return `<div class="mob-selected-item"><img class="item-icon" src="data:image/svg+xml;base64,${iconB64}" alt=""><span class="item-name">${name}</span><span class="item-remove" onclick="removeFromSelection('${key}');renderMobilePanel('select')">×</span></div>`;
+        }).join('')
+      }
+    </div>`;
+  }
+}
+
+// ── Toast ─────────────────────────────────────────────────────────────
+function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200);}
+
+// ── Lightbox ──────────────────────────────────────────────────────────
+function openLightbox(src, caption) {
+  const overlay = document.getElementById('lightbox');
+  document.getElementById('lightboxImg').src = src;
+  document.getElementById('lightboxCaption').textContent = caption || '';
+  overlay.classList.add('open');
+  document.addEventListener('keydown', lightboxKeyHandler);
+}
+function closeLightbox(e) {
+  if (e && e.target !== document.getElementById('lightbox')) return;
+  document.getElementById('lightbox').classList.remove('open');
+  document.getElementById('lightboxImg').src = '';
+  document.removeEventListener('keydown', lightboxKeyHandler);
+}
+function lightboxKeyHandler(e) {
+  if (e.key === 'Escape') closeLightbox(null);
+}
+
+// ── Init ──────────────────────────────────────────────────────────────
+async function init(){
+  document.getElementById('loadingStatus').style.display='block';
+  let loadedLayers=0;
+  await Promise.all(LAYERS.map(async layer=>{
+    try{
+      const geojson=await loadLayer(layer); const features=geojson.features||[];
+      layerData[layer.id].features=features;
+      const markers=[],labels=[];
+      features.forEach(feature=>{
+        const coords=getCoords(feature); if(!coords){markers.push(null);labels.push(null);return;}
+        const marker=L.marker(coords,{icon:makeDivIcon(layer.id,false)});
+        marker.bindPopup('',{maxWidth:320});
+        marker.on('popupopen',()=>{ marker.getPopup().setContent(buildPopupContent(layer,feature)); });
+        marker.on('click',(e)=>{
+          if(activeTool&&activeTool!=='coords'){L.DomEvent.stopPropagation(e);addMeasurePoint(e.latlng);}
+          else if(activeTool==='coords'){L.DomEvent.stopPropagation(e);const {Y,X}=wgs84ToSjtsk(e.latlng.lat,e.latlng.lng);setToolResult(`Y: ${Y.toLocaleString('cs')}  X: ${X.toLocaleString('cs')}`);const dot=L.circleMarker(e.latlng,{radius:6,fillColor:'#f0c94a',color:'#fff',weight:2,fillOpacity:1}).addTo(map);measureMarkers.push(dot);}
+        });
+        marker.addTo(map); markers.push(marker);
+        const name=(feature.properties||{}).name||'';
+        if(name){const lbl=L.marker(coords,{icon:L.divIcon({html:`<div class="point-label">${name}</div>`,className:'',iconAnchor:[-11,1]}),interactive:false,zIndexOffset:-100});lbl.addTo(map);labels.push(lbl);}else{labels.push(null);}
+      });
+      layerData[layer.id].markers=markers; layerData[layer.id].labels=labels;
+      totalPoints+=features.length; loadedLayers++;
+      const cnt=document.getElementById('cnt_'+layer.id); if(cnt) cnt.textContent=features.length;
+    }catch(e){console.error('Chyba vrstvy '+layer.id,e);const cnt=document.getElementById('cnt_'+layer.id);if(cnt)cnt.textContent='!';}
+  }));
+  document.getElementById('loadingStatus').style.display='none';
+  document.getElementById('statusTotal').textContent=`Celkem bodů: ${totalPoints}`;
+  document.getElementById('statusLayers').textContent=`Vrstev: ${loadedLayers}`;
+  const allMarkers=LAYERS.flatMap(l=>layerData[l.id].markers.filter(Boolean));
+  if(allMarkers.length) map.fitBounds(L.featureGroup(allMarkers).getBounds().pad(0.12));
+}
+init();
+</script>
+</body>
+</html>
